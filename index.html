@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Panel Maestro — Centro de Simulación</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{ --bg:#f6f7fb; --card:#fff; --ink:#0f172a; --muted:#64748b; --accent:#2563eb; --ok:#1f8a70; --busy:#d7263d; --prep:#f59e0b; --maint:#9aa6b2; --radius:16px; --shadow:0 10px 28px rgba(16,24,40,.08) }
+  html,body{margin:0;background:linear-gradient(180deg,#fff,var(--bg));font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial;color:var(--ink)}
+  header{position:sticky;top:0;z-index:3;background:#ffffffee;border-bottom:1px solid #e5e7eb;backdrop-filter:blur(6px)}
+  .bar{max-width:1200px;margin:0 auto;padding:14px 16px;display:flex;gap:12px;align-items:center;justify-content:space-between}
+  .brand{display:flex;gap:10px;align-items:center}
+  .brand h1{margin:0;font-size:18px;font-weight:800}
+  .clock{font-weight:800;color:var(--accent)}
+  .wrap{max-width:1200px;margin:16px auto;padding:0 16px 24px}
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+  @media (max-width:900px){ .grid{grid-template-columns:1fr} }
+  .card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px 14px 12px}
+  .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+  .name{font-size:18px;font-weight:800;margin:0}
+  .status{display:inline-flex;gap:8px;align-items:center;font-weight:800;color:#fff;border-radius:999px;padding:6px 10px; animation:pulse 2.2s ease-in-out infinite}
+  .status.libre{background:var(--ok)} .status.ocupada,.status.debrief{background:var(--busy)}
+  .status.preparacion,.status.limpieza{background:var(--prep)} .status.mantenimiento{background:var(--maint)} .status.emergencia{background:linear-gradient(135deg,#ef4444,#dc2626)}
+  @keyframes pulse{0%{transform:scale(1);opacity:.95}50%{transform:scale(1.03);opacity:.85}100%{transform:scale(1);opacity:.95}}
+  .sub{font-size:12px;color:var(--muted);margin-top:4px}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+  input,select{width:100%;padding:10px;border:1px solid #e5e7eb;border-radius:10px;font-size:14px}
+  .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  button{padding:10px 12px;border-radius:10px;border:1px solid #e5e7eb;background:#fff;font-weight:800;cursor:pointer}
+  .b-save{border-color:#c7d2fe;color:#4338ca} .b-red{border-color:#fecaca;color:#991b1b}
+  .b-green{border-color:#bbf7d0;color:#065f46} .b-amber{border-color:#fde68a;color:#92400e}
+  .msg{margin-top:8px;min-height:18px;font-size:12px}
+  .ok{color:#16a34a;font-weight:700} .err{color:#dc2626;font-weight:700}
+  .footer{margin-top:6px;display:flex;justify-content:space-between;color:var(--muted);font-size:12px}
+  .banner{max-width:1200px;margin:0 auto 10px;background:#eef2ff;border:1px solid #e0e7ff;padding:8px 12px;border-radius:12px;color:#0f172a}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M5 12a7 7 0 1 1 14 0v6H5v-6Z" stroke="#2563eb" stroke-width="1.6"/><circle cx="12" cy="8" r="2.2" fill="#2563eb"/></svg>
+      <h1>Panel Maestro — Centro de Simulación</h1>
+    </div>
+    <div class="clock" id="clock"></div>
+  </div>
+</header>
+
+<div class="banner" id="banner" style="display:none"><strong>Silencio en pasillos:</strong> hay simulaciones o debrief en curso.</div>
+
+<div class="wrap">
+  <div class="grid" id="grid"></div>
+</div>
+
+<script>
+const APPS_SCRIPT = "https://script.google.com/macros/s/AKfycbxO4YJ6dLcuK_S4VovC064dhynYtpcLWXntZYYpbIm4wRj4dNKlbQ2CkguKwvJ8B4N6eg/exec";
+const ORDER = ['Sala de Parto','Neonatología','Terapia Intensiva','Quirófano','Consultorio Adulto','Consultorio Pediatría','Sala de Debriefing 1','Sala de Debriefing 2'];
+
+function getPin(id){ return localStorage.getItem('pin_'+id) || '' }
+function setPin(id,val){ localStorage.setItem('pin_'+id, val) }
+function fmtRel(ms){ if(!ms) return ''; const s=Math.round(ms/1000), m=Math.floor(s/60), h=Math.floor(m/60); if(h>0) return `${h}h ${m%60}m`; if(m>0) return `${m}m`; return `${s}s`; }
+
+function stateLabel(r){
+  if (r.state === 'ocupada') return (r.type === 'debrief' ? 'Debrief en curso' : 'En Simulación');
+  if (r.state === 'debrief') return 'Debrief en curso';
+  if (r.state === 'preparacion') return 'Preparación';
+  if (r.state === 'limpieza') return 'Limpieza';
+  if (r.state === 'mantenimiento') return 'Mantenimiento';
+  if (r.state === 'emergencia') return 'Emergencia';
+  return 'Libre';
+}
+
+function loadRooms(){
+  const s=document.createElement('script');
+  s.src = `${APPS_SCRIPT}?action=getRooms&format=jsonp&callback=render&_=${Date.now()}`;
+  document.body.appendChild(s);
+}
+function render(data){
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  const now = data.now;
+  let anyBusy = false;
+
+  const rooms = data.rooms.slice().sort((a,b)=> ORDER.indexOf(a.name)-ORDER.indexOf(b.name));
+  rooms.forEach(r=>{
+    if (['ocupada','debrief','emergencia'].includes(r.state)) anyBusy = true;
+    const timeLine = r.endAt && r.endAt>now ? `Termina en ${fmtRel(r.endAt-now)}` : (r.updatedAt ? `Actualizado hace ${fmtRel(now-r.updatedAt)}` : '');
+    const statusClass = `status ${r.state}`;
+
+    const card = document.createElement('div');
+    card.className='card';
+    card.innerHTML = `
+      <div class="head">
+        <h3 class="name">${r.name}</h3>
+        <div class="${statusClass}">${stateLabel(r)}</div>
+      </div>
+      <div class="sub">${timeLine || '&nbsp;'}</div>
+
+      <div class="row">
+        <div>
+          <label>PIN</label>
+          <input id="pin-${r.id}" type="password" placeholder="PIN" value="${getPin(r.id)}"/>
+        </div>
+        <div>
+          <label>Estado</label>
+          <select id="state-${r.id}">
+            <option value="libre" ${r.state==='libre'?'selected':''}>Libre</option>
+            <option value="ocupada" ${r.state==='ocupada'?'selected':''}>En Simulación</option>
+            <option value="debrief" ${r.state==='debrief'?'selected':''}>Debrief en curso</option>
+            <option value="preparacion" ${r.state==='preparacion'?'selected':''}>Preparación</option>
+            <option value="limpieza" ${r.state==='limpieza'?'selected':''}>Limpieza</option>
+            <option value="mantenimiento" ${r.state==='mantenimiento'?'selected':''}>Mantenimiento</option>
+            <option value="emergencia" ${r.state==='emergencia'?'selected':''}>Emergencia</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row">
+        <div>
+          <label>Mensaje</label>
+          <input id="msg-${r.id}" placeholder="Ej.: Guardar silencio" value="${r.message||''}"/>
+        </div>
+        <div class="row" style="grid-template-columns:1fr 1fr;gap:10px">
+          <div>
+            <label>Duración (min)</label>
+            <input id="mins-${r.id}" type="number" min="0" placeholder="Ej. 45"/>
+          </div>
+          <div>
+            <label>Fin exacto (HH:MM)</label>
+            <input id="hhmm-${r.id}" type="time"/>
+          </div>
+        </div>
+      </div>
+
+      <div class="btns">
+        <button class="b-red" onclick="quick('${r.id}','ocupada')">En Simulación</button>
+        <button class="b-green" onclick="quick('${r.id}','libre')">Libre</button>
+        <button class="b-amber" onclick="quick('${r.id}','preparacion')">Preparación</button>
+        <button class="b-amber" onclick="quick('${r.id}','limpieza')">Limpieza</button>
+        <button onclick="plus('${r.id}',15)">+15</button>
+        <button onclick="plus('${r.id}',30)">+30</button>
+        <button class="b-save" onclick="save('${r.id}')">Guardar</button>
+      </div>
+
+      <div class="msg" id="out-${r.id}"></div>
+      <div class="footer"><span>${new Date(now).toLocaleTimeString()}</span><span>${r.nextTitle && r.nextStartAt>now ? `Próximo: ${r.nextTitle} · en ${fmtRel(r.nextStartAt-now)}` : ''}</span></div>
+    `;
+    grid.appendChild(card);
+  });
+
+  document.getElementById('banner').style.display = anyBusy ? 'block' : 'none';
+  document.getElementById('clock').textContent = new Date(now).toLocaleTimeString();
+}
+
+// helpers
+function calcEndAt(id){
+  const now = new Date();
+  const mins = parseInt(document.getElementById('mins-'+id).value || '0',10);
+  const hhmm = document.getElementById('hhmm-'+id).value;
+  if (hhmm){
+    const [h,m] = hhmm.split(':').map(Number);
+    const t = new Date(); t.setHours(h,m,0,0); if (t<now) t.setDate(t.getDate()+1);
+    return t.getTime();
+  }
+  if (mins>0) return Date.now()+mins*60000;
+  return '';
+}
+function out(id, html){ document.getElementById('out-'+id).innerHTML = html; }
+
+function jsonp(url, cb){
+  const name = 'cb'+Math.random().toString(36).slice(2);
+  window[name] = (resp)=>{ try{ delete window[name]; }catch{} cb(resp); };
+  const s = document.createElement('script'); s.src = url + `&format=jsonp&callback=${name}&_=${Date.now()}`;
+  s.onerror = ()=> cb({ ok:false, error:'Error de red' });
+  document.body.appendChild(s);
+}
+
+function save(id){
+  const pin = document.getElementById('pin-'+id).value.trim(); setPin(id,pin);
+  const state = document.getElementById('state-'+id).value;
+  const message = document.getElementById('msg-'+id).value.trim();
+  const endAt = calcEndAt(id);
+  const url = `${APPS_SCRIPT}?action=updateRoom&id=${encodeURIComponent(id)}&pin=${encodeURIComponent(pin)}&state=${encodeURIComponent(state)}&message=${encodeURIComponent(message)}&endAt=${encodeURIComponent(endAt)}`;
+  jsonp(url, (r)=> { if(r && r.ok){ out(id,'<span class="ok">✔ Guardado</span>'); loadRooms(); } else { out(id,'<span class="err">'+(r && r.error ? r.error : 'Error')+'</span>'); } });
+}
+function quick(id, state){ document.getElementById('state-'+id).value = state; save(id); }
+function plus(id, n){
+  const hhmm = document.getElementById('hhmm-'+id);
+  const mins = document.getElementById('mins-'+id);
+  const base = calcEndAt(id) || (Date.now()+n*60000);
+  const d = new Date(base + n*60000);
+  hhmm.value = String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+  mins.value = '';
+  save(id);
+}
+
+// live
+loadRooms(); setInterval(loadRooms, 9000);
+setInterval(()=>{ document.getElementById('clock').textContent = new Date().toLocaleTimeString(); }, 1000);
+</script>
+</body>
+</html>
